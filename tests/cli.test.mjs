@@ -214,10 +214,40 @@ describe('kaizen measure', () => {
     assert.ok(md.includes(`## ${loadLocale('en').digest.delta}`));
   });
 
-  it('--no-cache scans the transcripts again', () => {
-    const home = measured();
-    cli(home, ['measure', '--all', '--quiet', '--no-cache']);
-    assert.equal(readJson(path.join(home.stateDir, 'measure.json')).env.cached, 0);
+  it('--no-cache neither creates nor rewrites ordinary or fork session caches', () => {
+    const home = materializeHome({ projects: true, usageData: true });
+    const project = path.join(home.configDir, 'projects', 'C--work-demo-app');
+    const original = fs.readFileSync(path.join(project, 'session-a.jsonl'), 'utf8');
+    // Keep the copied UUIDs so the overlap pass also uses the session cache when enabled.
+    fs.writeFileSync(path.join(project, 'session-fork.jsonl'), original.replaceAll(
+      '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '44444444-dddd-4ddd-8ddd-dddddddddddd'
+    ));
+    const cacheDir = path.join(home.stateDir, 'cache', 'sessions');
+    const measure = (...args) => json(cli(home, ['measure', '--all', '--quiet', '--json', ...args]));
+
+    const first = measure('--no-cache');
+    assert.equal(first.env.cached, 0);
+    assert.equal(first.totals.sessions, 3);
+    assert.equal(fs.existsSync(cacheDir), false);
+    assert.deepEqual(readJson(path.join(home.stateDir, 'measure.json')).totals, first.totals);
+    assert.ok(fs.existsSync(path.join(home.stateDir, 'measure.md')));
+
+    assert.deepEqual(measure().totals, first.totals);
+    const files = fs.readdirSync(cacheDir).sort();
+    assert.equal(files.length, 5); // four base entries and one overlap summary
+    assert.ok(files.some((name) => /^[^.]+\.[^.]+\.json$/.test(name)));
+    assert.equal(measure().env.cached, 4);
+    for (const name of files) fs.utimesSync(path.join(cacheDir, name), 1_600_000_000, 1_600_000_000);
+    const snapshot = () => ({
+      contents: snapshotDir(cacheDir),
+      mtimes: fs.readdirSync(cacheDir).sort().map((name) => fs.statSync(path.join(cacheDir, name)).mtimeMs),
+    });
+    const before = snapshot();
+
+    const after = measure('--no-cache');
+    assert.equal(after.env.cached, 0);
+    assert.deepEqual(after.totals, first.totals);
+    assert.deepEqual(snapshot(), before);
   });
 
   it('writes the digest in Russian with --lang ru', () => {
