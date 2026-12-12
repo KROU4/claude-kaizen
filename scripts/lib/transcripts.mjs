@@ -893,9 +893,10 @@ export async function scanTranscripts({ projectsDir, sinceMs = 0, cacheDir = nul
   let cached = 0;
   let bytes = 0;
   const errors = [];
-  if (cacheDir && useCache) ensureDir(cacheDir);
+  const activeCacheDir = useCache ? cacheDir : null;
+  if (activeCacheDir) ensureDir(activeCacheDir);
   const readCache = (cacheFile) => {
-    const c = cacheFile && useCache ? readJsonSafe(cacheFile) : null;
+    const c = cacheFile ? readJsonSafe(cacheFile) : null;
     return c && c.v === SUMMARY_VERSION && coversWindow(c, sinceMs) ? c : null;
   };
   const fail = (f, err) => errors.push({ file: path.basename(f.file), error: String(err && err.message ? err.message : err) });
@@ -907,8 +908,8 @@ export async function scanTranscripts({ projectsDir, sinceMs = 0, cacheDir = nul
     i++;
     const subs = f.subagents || [];
     bytes += f.size + subs.reduce((n, x) => n + x.size, 0);
-    const key = cacheDir ? cacheKey(f.file, { size: f.size, mtimeMs: f.mtimeMs }, subs) : null;
-    const cacheFile = key ? path.join(cacheDir, `${key}.json`) : null;
+    const key = activeCacheDir ? cacheKey(f.file, { size: f.size, mtimeMs: f.mtimeMs }, subs) : null;
+    const cacheFile = key ? path.join(activeCacheDir, `${key}.json`) : null;
     let summary = readCache(cacheFile);
     let uu = '';
     if (summary) {
@@ -940,7 +941,7 @@ export async function scanTranscripts({ projectsDir, sinceMs = 0, cacheDir = nul
     const keys = splitKeys(e.uu);
     const overlap = keys.filter((k) => seen.has(k));
     if (overlap.length) {
-      const forkFile = e.key && cacheDir ? path.join(cacheDir, `${e.key}.${sha1(overlap.join('')).slice(0, 12)}.json`) : null;
+      const forkFile = e.key ? path.join(activeCacheDir, `${e.key}.${sha1(overlap.join('')).slice(0, 12)}.json`) : null;
       let fork = readCache(forkFile);
       if (!fork) {
         try {
